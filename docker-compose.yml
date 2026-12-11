@@ -1,0 +1,121 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      TZ: UTC
+      POSTGRES_USER: turnoflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-devonly_postgres_password}
+      POSTGRES_DB: turnoflow
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-devonly_app_password}
+      MIGRATOR_DB_PASSWORD: ${MIGRATOR_DB_PASSWORD:-devonly_migrator_password}
+    command: ["postgres", "-c", "max_connections=100"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init-roles.sh:/docker-entrypoint-initdb.d/01-init-roles.sh:ro
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U turnoflow -d turnoflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - turnoflow_internal
+
+  pgbouncer:
+    image: edoburu/pgbouncer:latest
+    environment:
+      TZ: UTC
+      DATABASE_URL: postgres://turnoflow_app:${APP_DB_PASSWORD:-devonly_app_password}@postgres:5432/turnoflow
+      POOL_MODE: transaction
+      AUTH_TYPE: scram-sha-256
+      MAX_CLIENT_CONN: ${PGBOUNCER_MAX_CLIENT_CONN:-300}
+      DEFAULT_POOL_SIZE: ${PGBOUNCER_DEFAULT_POOL_SIZE:-20}
+      MIN_POOL_SIZE: ${PGBOUNCER_MIN_POOL_SIZE:-2}
+      RESERVE_POOL_SIZE: ${PGBOUNCER_RESERVE_POOL_SIZE:-5}
+      RESERVE_POOL_TIMEOUT: 3
+      QUERY_WAIT_TIMEOUT: 30
+      SERVER_RESET_QUERY: DISCARD ALL
+      IGNORE_STARTUP_PARAMETERS: extra_float_digits
+    ports:
+      - "127.0.0.1:${PGBOUNCER_HOST_PORT:-6432}:5432"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-p", "5432", "-U", "turnoflow_app", "-d", "turnoflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - turnoflow_internal
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    environment:
+      TZ: UTC
+      NODE_ENV: production
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
+      DATABASE_URL: postgres://turnoflow_app:${APP_DB_PASSWORD:-devonly_app_password}@pgbouncer:5432/turnoflow
+      DATABASE_URL_MIGRATOR: postgres://turnoflow_migrator:${MIGRATOR_DB_PASSWORD:-devonly_migrator_password}@postgres:5432/turnoflow
+      DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-10}
+      SESSION_SECRET: ${SESSION_SECRET:-devonly_session_secret_32bytes_min__}
+      APPOINTMENT_TOKEN_SECRET: ${APPOINTMENT_TOKEN_SECRET:-devonly_appointment_token_secret_32b}
+      CUSTOMER_LINK_SECRET: ${CUSTOMER_LINK_SECRET:-devonly_customer_link_secret_32byte}
+      WHATSAPP_PROVIDER: ${WHATSAPP_PROVIDER:-log}
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+    volumes:
+      - backups:/var/lib/turnoflow/backups
+    depends_on:
+      pgbouncer:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/v1/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    networks:
+      - turnoflow_internal
+
+  worker:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    entrypoint: ["node", "apps/worker/dist/main.js"]
+    environment:
+      TZ: UTC
+      NODE_ENV: production
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
+      DATABASE_URL: postgres://turnoflow_app:${APP_DB_PASSWORD:-devonly_app_password}@pgbouncer:5432/turnoflow
+      WORKER_DATABASE_POOL_MAX: ${WORKER_DATABASE_POOL_MAX:-5}
+      SESSION_SECRET: ${SESSION_SECRET:-devonly_session_secret_32bytes_min__}
+      APPOINTMENT_TOKEN_SECRET: ${APPOINTMENT_TOKEN_SECRET:-devonly_appointment_token_secret_32b}
+      CUSTOMER_LINK_SECRET: ${CUSTOMER_LINK_SECRET:-devonly_customer_link_secret_32byte}
+      WHATSAPP_PROVIDER: ${WHATSAPP_PROVIDER:-log}
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+      BACKUP_DIR: /var/lib/turnoflow/backups
+    volumes:
+      - backups:/var/lib/turnoflow/backups
+    depends_on:
+      pgbouncer:
+        condition: service_healthy
+    networks:
+      - turnoflow_internal
+
+networks:
+  turnoflow_internal:
+
+volumes:
+  pgdata:
+  backups:

@@ -1,0 +1,13 @@
+services:
+  postgres:
+    ports: !reset []
+  pgbouncer:
+    ports: !reset []
+  web:
+    environment:
+      NODE_ENV: production
+      ENFORCE_PROD_SECRETS: "true"
+  worker:
+    environment:
+      NODE_ENV: production
+      ENFORCE_PROD_SECRETS: "true"
