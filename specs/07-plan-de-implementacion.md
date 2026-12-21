@@ -1,6 +1,6 @@
 # 07 — Plan de implementación
 
-Estado: **Fase 1 aceptada** el 2026-12-10. Fase 2 en curso.  
+Estado: **Fase 7 aceptada** el 2026-12-20.
 Depende de: `00` a `06`  
 Fecha: 2026-12-10
 
@@ -90,6 +90,8 @@ Sin pantallas más allá de lo mínimo para probar el login por API. La UI del p
 
 **Aceptación:** criterios 12.2 y 12.4 de `06`, más un test de que la conexión devuelta al pool no conserva `app.tenant_id`.
 
+**Hecho** el 2026-12-20. `docker/check-phase3.sh` cubre login idéntico ante email inexistente y contraseña mala, `403` de staff en `PATCH` de una regla de WhatsApp, y que `app.tenant_id` no queda en la conexión del pool.
+
 ## 7. Fase 4 — Altas y licencia
 
 `POST /api/v1/public/signups` por la función `SECURITY DEFINER`.  
@@ -102,11 +104,15 @@ Endpoints de plataforma para crear tenant asistido, otorgar suscripción (`m6`, 
 2. `super_admin` activa un `m6` `basico` y el estado efectivo pasa a operativo.
 3. Una sesión de soporte escribe en `audit_log` y no autoriza `/api/v1/admin/**` si falta el header o si está vencida.
 
+**Hecho** el 2026-12-20. `docker/check-phase4.sh` cubre el signup en `pending_activation` sin plan, la activación `m6` `basico` a estado operativo, y la sesión de soporte con `audit_log`, header obligatorio y vencimiento.
+
 ## 8. Fase 5 — Catálogo
 
 CRUD de servicios, atributos, opciones, reglas de duración, staff, recursos, horarios y excepciones. Lectura de entitlements. Plantillas de rubro de `00` sección 8 como datos opcionales al activar.
 
 **Aceptación:** el test de `05` sección 9.1 (básico rechaza atributo plus, segundo staff y plantilla custom). Los horarios que cruzan medianoche se rechazan.
+
+**Hecho** el 2026-12-20. `docker/check-phase5.sh` cubre la matriz `basico` y el rechazo de un horario que cruza medianoche.
 
 ## 9. Fase 6 — Motor
 
@@ -116,7 +122,7 @@ Dominio de `03` más los endpoints de availability y de alta de turno (API, toda
 
 ## 10. Fase 7 — Reserva pública
 
-Páginas `/t/{slug}` y `/t/{slug}/cita/{token}`. Mobile-first según `01` sección 10. Open Graph. La confirmación en pantalla muestra servicio, quién atiende, fecha, hora y precio aunque el WhatsApp siga pendiente (en esta fase el job puede quedar escrito y el envío real llega en la Fase 9; la fila de job sí se crea si el esquema ya está).
+Páginas `/t/{slug}` y `/t/{slug}/cita/{token}`. Mobile-first según `01` sección 10. Open Graph. La página usa la marca del tenant (`00` sección 8.3). En autogestión el botón dice "Reservar turno" y la confirmación muestra servicio, quién atiende, fecha, hora y precio aunque el WhatsApp siga pendiente. En reserva asistida el botón dice "Solicitar turno" y la pantalla informa que el negocio va a asignar. En esta fase el job puede quedar escrito y el envío real llega en la Fase 9; la fila de job sí se crea si el esquema ya está.
 
 **Aceptación:**
 
@@ -124,6 +130,10 @@ Páginas `/t/{slug}` y `/t/{slug}/cita/{token}`. Mobile-first según `01` secci�
 2. El segundo cliente que toma el mismo horario ve el mensaje de `SLOT_TAKEN`.
 3. El enlace del token cancela dentro de ventana y libera el horario.
 4. El flujo se prueba en el navegador, no solo con un screenshot.
+5. Un tenant Plus en autogestión puede listar horarios sin elegir profesional y ver quién está libre en un horario.
+6. Un tenant Plus en reserva asistida crea un pedido `requested` que no saca el horario de la grilla hasta que el panel lo confirma.
+
+**Hecho** el 2026-12-20. En 390×844 se completó una reserva de `p7-barber` sin scroll horizontal y la confirmación mostró servicio, quién atiende, fecha, hora y precio. Un segundo cliente vio `Ese horario acaba de ocuparse.` El enlace del token canceló el turno y liberó el horario. Plus listó horarios sin elegir profesional y mostró quién estaba libre. El pedido asistido quedó `requested` y el horario siguió en la grilla hasta la confirmación del panel.
 
 ## 11. Fase 8 — Panel
 
@@ -165,10 +175,16 @@ Rate limits, headers, revisión de que `web` no recibe `META_WHATSAPP_TOKEN`, pr
 
 ## 17. Siguiente paso exacto ahora
 
-Fases 0, 1 y 2 cerradas. El paso siguiente es la Fase 3: sesión, RBAC y contexto de tenant (`06`).
+Fases 0 a 7 cerradas. El paso siguiente es la Fase 8: panel del negocio en `/ingresar` y `/panel`.
 
 ## Historial
 
 - 2026-12-10: versión inicial Fase 0.
 - 2026-12-10: Fase 0 confirmada. Fase 1 incluye PgBouncer.
 - 2026-12-10: Fase 1 aceptada. Fase 2 aceptada (`0001_schema`).
+- 2026-12-20: Fase 3 aceptada (`0002_auth_lookup`, sesión, RBAC y contexto de tenant).
+- 2026-12-20: Fase 4 aceptada (`0003_signups`, altas, licencia y soporte).
+- 2026-12-20: Fase 5 aceptada (`0004_catalog`, catálogo, horarios y entitlements).
+- 2026-12-20: Fase 6 aceptada (motor de `03`, availability, alta, cancelar y reprogramar por API).
+- 2026-12-20: Aclaraciones D12–D17 antes de la Fase 7. Contrato en `CHANGELOG.md`.
+- 2026-12-20: Fase 7 aceptada (reserva pública mobile-first y gestión por token).

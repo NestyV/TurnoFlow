@@ -10,12 +10,18 @@
   "dependencies": {
     "@turnoflow/config": "workspace:*",
     "@turnoflow/db": "workspace:*",
+    "@turnoflow/domain": "workspace:*",
+    "argon2": "^0.41.1",
+    "libphonenumber-js": "^1.11.17",
+    "luxon": "^3.7.2",
     "next": "^16.0.8",
+    "zod": "^4.1.13",
     "react": "^19.2.1",
     "react-dom": "^19.2.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.1.17",
+    "@types/luxon": "^3.7.1",
     "@types/node": "^24.10.1",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",

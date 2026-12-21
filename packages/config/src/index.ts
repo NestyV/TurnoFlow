@@ -1,6 +1,10 @@
 import { z } from "zod";
 
 const nonEmpty = z.string().trim().min(1);
+const emailLike = z
+  .string()
+  .trim()
+  .regex(/^[^\s@]+@[^\s@]+$/, "Invalid email address");
 
 const webSchema = z.object({
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
@@ -13,6 +17,9 @@ const webSchema = z.object({
   CUSTOMER_LINK_SECRET: z.string().min(32),
   WHATSAPP_PROVIDER: z.enum(["log", "meta_cloud"]),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+  PLATFORM_BOOTSTRAP_EMAIL: emailLike.optional(),
+  PLATFORM_BOOTSTRAP_PASSWORD: z.string().min(10).optional(),
+  PLATFORM_BOOTSTRAP_NAME: z.string().trim().min(1).default("Platform Admin"),
 });
 
 const workerSchema = webSchema.omit({ DATABASE_URL_MIGRATOR: true }).extend({
@@ -37,6 +44,7 @@ export function loadWebEnv(source: NodeJS.ProcessEnv = process.env): WebEnv {
     env.SESSION_SECRET,
     env.APPOINTMENT_TOKEN_SECRET,
     env.CUSTOMER_LINK_SECRET,
+    env.PLATFORM_BOOTSTRAP_PASSWORD ?? "",
   ]);
   return env;
 }

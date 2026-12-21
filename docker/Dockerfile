@@ -1,6 +1,6 @@
 FROM node:24-alpine
 
-RUN apk add --no-cache libc6-compat \
+RUN apk add --no-cache libc6-compat python3 make g++ \
   && corepack enable \
   && corepack prepare pnpm@10.26.2 --activate
 

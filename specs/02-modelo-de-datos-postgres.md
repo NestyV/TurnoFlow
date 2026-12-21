@@ -1,6 +1,6 @@
 # 02 — Modelo de datos PostgreSQL
 
-Estado: **Fase 2 aplicada** el 2026-12-10 en `packages/db/migrations/0001_schema.sql`. Las conexiones de `web` y `worker` llegan por PgBouncer (`01`, sección 4.1).  
+Estado: **Fase 2 aplicada** el 2026-12-10 en `packages/db/migrations/0001_schema.sql`. Fase 3 suma `0002_auth_lookup.sql`. Fase 4 suma `0003_signups.sql`. Fase 5 suma `0004_catalog.sql`. El 2026-12-20 suma `0005_booking_modes.sql`. Las conexiones de `web` y `worker` llegan por PgBouncer (`01`, sección 4.1).
 Depende de: `00`, `01`  
 Fecha: 2026-12-10
 
@@ -112,8 +112,13 @@ Una fila por tenant (`tenant_id` PK y FK).
 | `allow_customer_pick_attendant` | boolean NOT NULL | `true` |
 | `noshow_threshold` | int NOT NULL | `3` |
 | `noshow_action` | text NOT NULL | `flag` (`flag` o `block_public`) |
+| `booking_mode` | text NOT NULL | `self_service` (`self_service` o `assisted`) |
+| `brand_primary` | text NOT NULL | `#1F2933` |
+| `brand_accent` | text NOT NULL | `#3D5A4C` |
+| `brand_background` | text NOT NULL | `#F7F5F2` |
+| `brand_logo_url` | text NOT NULL | `''` |
 
-Checks: enteros `>= 0`; `slot_step_minutes` entre 5 y 60; `max_advance_days` entre 1 y 365.
+Checks: enteros `>= 0`; `slot_step_minutes` entre 5 y 60; `max_advance_days` entre 1 y 365. `booking_mode` solo `self_service` o `assisted`. Los colores son `#` más 6 hex. `assisted` solo se guarda si el entitlement `assisted_booking` es true.
 
 ## 3. Personas del negocio
 
@@ -168,6 +173,7 @@ Box, puesto, mesa u otro recurso.
 - Mesa de 4: `capacity = 1`, `seats = 4`. Una reserva por vez; `party_size` no puede pasar de 4.
 - Sala de laboratorio con 3 extracciones a la vez: `capacity = 3`, `seats` null.
 - Box de lavadero: `capacity = 1`, `seats` null.
+- Línea de lavadero con 2 o 3 empleados y dos autos a la vez: `capacity = 2`, `seats` null. El admin sube o baja `capacity` cuando cambia el equipo.
 
 ## 4. Catálogo
 
@@ -306,11 +312,12 @@ Si un staff o recurso tiene al menos una fila propia, esas filas reemplazan el h
 | `service_id` | uuid NOT NULL FK | |
 | `staff_id` | uuid NULL FK `staff_profiles` | |
 | `resource_id` | uuid NULL FK `resources` | |
-| `status` | text NOT NULL | `confirmed`, `cancelled`, `completed`, `no_show` |
-| `starts_at` | timestamptz NOT NULL | Inicio del bloqueo (resta el buffer previo) |
-| `ends_at` | timestamptz NOT NULL | Fin exclusivo del bloqueo (suma el buffer posterior) |
-| `service_starts_at` | timestamptz NOT NULL | Hora que se le dice al cliente |
-| `service_ends_at` | timestamptz NOT NULL | Fin del servicio, sin buffer posterior |
+| `status` | text NOT NULL | `requested`, `confirmed`, `cancelled`, `completed`, `no_show` |
+| `starts_at` | timestamptz NULL | Inicio del bloqueo. Obligatorio salvo `requested` sin horario asignado |
+| `ends_at` | timestamptz NULL | Fin exclusivo del bloqueo |
+| `service_starts_at` | timestamptz NULL | Hora que se le dice al cliente. En `requested` puede ser la preferencia |
+| `service_ends_at` | timestamptz NULL | Fin del servicio, sin buffer posterior |
+| `preferred_starts_at` | timestamptz NULL | Horario que pidió el cliente en reserva asistida |
 | `duration_minutes` | int NOT NULL | Minutos de servicio, sin buffers |
 | `buffer_before_minutes` | int NOT NULL | Foto al reservar |
 | `buffer_after_minutes` | int NOT NULL | Foto al reservar |
@@ -332,16 +339,14 @@ Si un staff o recurso tiene al menos una fila propia, esas filas reemplazan el h
 
 Checks:
 
-- `ends_at > starts_at`
-- `service_ends_at > service_starts_at`
-- `starts_at <= service_starts_at`
-- `service_ends_at <= ends_at`
+- Si hay rango, `ends_at > starts_at`, `service_ends_at > service_starts_at`, `starts_at <= service_starts_at` y `service_ends_at <= ends_at`
+- Si `status <> requested`, los cuatro instantes son obligatorios
 - `status` en el conjunto de arriba
 - Si `status = cancelled`, `cancelled_at` y `cancelled_by` no son null
 
 `UNIQUE (tenant_id, idempotency_key)` donde `idempotency_key IS NOT NULL`.
 
-Solo `status = 'confirmed'` bloquea agenda. `cancelled`, `completed` y `no_show` liberan el rango. Marcar un no-show a futuro libera el hueco para otra reserva.
+Solo `status = 'confirmed'` bloquea agenda. `requested`, `cancelled`, `completed` y `no_show` no ocupan el rango. Marcar un no-show a futuro libera el hueco para otra reserva.
 
 Solapamiento de staff (capacidad siempre 1), obligatorio:
 
@@ -658,6 +663,20 @@ CREATE POLICY tenant_isolation ON <tabla>
 
 - `users`: un usuario ve su propia fila (`id = current_setting('app.user_id')::uuid`). `super_admin` ve todas. Insertar un admin durante el alta la hace el código con `app.platform_role = super_admin` o, en el signup público, una función `SECURITY DEFINER` acotada `create_self_service_signup(...)` dueña del migrator, única escritura pública. No hay política abierta de `INSERT` para el rol de app sobre `users`.
 - `sessions`: solo la fila cuyo `user_id` coincide con `app.user_id`, o `super_admin`.
+
+El login y la resolución de cookie ocurren **antes** de conocer `app.user_id`. Esas dos lecturas, y el listado de membresías de `GET /api/v1/auth/me`, pasan por funciones `SECURITY DEFINER` dueñas de `turnoflow_migrator`, con `EXECUTE` solo para `turnoflow_app`:
+
+- `auth_find_user_by_email(email)` — id, hash, nombre y `platform_role`. No inserta ni actualiza.
+- `auth_find_session(token_hash)` — sesión más el usuario. No inserta ni actualiza.
+- `auth_list_memberships(user_id)` — membresías de ese usuario con slug y nombre del tenant.
+
+El bootstrap del primer `super_admin` corre al arrancar `web`, con `DATABASE_URL_MIGRATOR`, igual que las migraciones. No usa el rol de app.
+
+`create_self_service_signup(...)` inserta tenant, admin, membership, settings y reglas semilla. Firma: slug, nombre, vertical, timezone, currency, phone, email, password_hash, admin_name. No recibe plan, status ni platform_role.
+
+`create_tenant_staff(...)` inserta usuario, membership `staff` y `staff_profiles`. Es `SECURITY DEFINER` porque el rol de app no inserta `users`. Exige `app.tenant_id` y que el actor sea `admin` de ese tenant o `super_admin`. No recibe `platform_role`.
+
+Un miembro autenticado puede leer las filas de `users` de otros miembros de su `app.tenant_id`, para listar staff. Sigue sin poder insertar `users` directo.
 - `plan_definitions`: lectura para cualquier conexión de app; escritura solo con `app.platform_role = super_admin`.
 - `rate_limit_buckets`: sin RLS de tenant. Solo el rol de app puede leer y escribir. No contiene datos de un negocio más allá de un id ya presente en la clave.
 
@@ -684,3 +703,7 @@ La Fase 2 queda aceptada cuando las migraciones crean todas las tablas, checks, 
 
 - 2026-12-10: versión inicial Fase 0.
 - 2026-12-10: Fase 2. `UNIQUE NULLS NOT DISTINCT` en excepciones de horario, trigger `SECURITY DEFINER`, lectura de plantillas de plataforma, y alta de roles en el init de Postgres.
+- 2026-12-20: Fase 3. Funciones `SECURITY DEFINER` para login, cookie y membresías, porque RLS de `users`/`sessions` exige `app.user_id`.
+- 2026-12-20: Fase 4. `create_self_service_signup` y semilla de tenant.
+- 2026-12-20: Fase 5. `create_tenant_staff` y lectura de usuarios miembros del tenant.
+- 2026-12-20: Modalidad de reserva, marca, estado `requested` y capacidad de línea. Migración `0005_booking_modes.sql`.

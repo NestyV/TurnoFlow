@@ -19,6 +19,8 @@ Los recordatorios salen antes de `service_starts_at`. La cancelación y la repro
 
 El turno ya está confirmado cuando el job se encola. Si el proveedor falla, el turno no se revierte. La pantalla de reserva muestra los mismos datos aunque el job siga en `pending` o pase a `failed`.
 
+Un pedido `requested` de reserva asistida no encola confirmación ni recordatorios. Esos jobs nacen cuando admin o staff confirman el pedido y el turno pasa a `confirmed`.
+
 ## 2. Reglas por negocio
 
 Tabla `notification_rules`. Semilla al crear el tenant (spec `02`, sección 12):
@@ -297,3 +299,4 @@ Tests del worker con proveedor `log`:
 ## Historial
 
 - 2026-12-10: versión inicial Fase 0.
+- 2026-12-20: Un pedido `requested` no encola WhatsApp hasta que se confirma.

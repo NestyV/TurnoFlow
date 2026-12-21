@@ -66,6 +66,9 @@ services:
       CUSTOMER_LINK_SECRET: ${CUSTOMER_LINK_SECRET:-devonly_customer_link_secret_32byte}
       WHATSAPP_PROVIDER: ${WHATSAPP_PROVIDER:-log}
       LOG_LEVEL: ${LOG_LEVEL:-debug}
+      PLATFORM_BOOTSTRAP_EMAIL: ${PLATFORM_BOOTSTRAP_EMAIL:-admin@localhost}
+      PLATFORM_BOOTSTRAP_PASSWORD: ${PLATFORM_BOOTSTRAP_PASSWORD:-devonly_platform_pw}
+      PLATFORM_BOOTSTRAP_NAME: ${PLATFORM_BOOTSTRAP_NAME:-Platform Admin}
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"
     volumes:

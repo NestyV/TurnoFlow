@@ -1,6 +1,6 @@
 # 06 — Seguridad y conectividad
 
-Estado: **Fase 0 confirmada**. El pool de la sección 7 pasa por PgBouncer.  
+Estado: **Fase 3 aplicada** el 2026-12-20. El pool de la sección 7 pasa por PgBouncer.
 Depende de: `01`, `02`, `05`  
 Fecha: 2026-12-10
 
@@ -31,7 +31,9 @@ Login `POST /api/v1/auth/login`:
 
 `portal = platform` solo inicia sesión si `users.platform_role = super_admin`. Un admin de negocio que pida `platform` recibe `401`, el mismo mensaje que si la contraseña estuviera mal: "Email o contraseña incorrectos." No se dice si el email existe.
 
-Contraseñas: argon2id. Mínimo 10 caracteres. El bootstrap de plataforma obliga a cambiar la contraseña en el primer ingreso si sigue igual a `PLATFORM_BOOTSTRAP_PASSWORD` (flag en memoria de la comparación; no se guarda la contraseña de bootstrap en la base). El cambio es `POST /api/v1/auth/change-password` con la sesión abierta. Esta ruta se suma al contrato de `01`.
+Contraseñas: argon2id. Mínimo 10 caracteres. El bootstrap de plataforma obliga a cambiar la contraseña en el primer ingreso si sigue igual a `PLATFORM_BOOTSTRAP_PASSWORD` (se compara el hash en cada login y en `/me`; no se guarda la contraseña de bootstrap en la base). El cambio es `POST /api/v1/auth/change-password` con la sesión abierta. Esta ruta se suma al contrato de `01`.
+
+El rol de app no puede leer `users` por email ni `sessions` por `token_hash` sin `app.user_id`. Esas lecturas usan las funciones `SECURITY DEFINER` de `02` sección 15. Después de identificar al usuario, cada request abre una transacción y aplica `set_config(..., true)`.
 
 Recuperar una contraseña de negocio en la v1: `super_admin` la redefine desde la plataforma (`POST /api/v1/platform/tenants/{id}/members/{userId}/password`). No hay SMTP.
 
@@ -42,6 +44,7 @@ Permisos por rol, dentro del tenant de la membresía. `super_admin` fuera de una
 | Acción | admin | staff | customer (token) | super_admin en soporte |
 | --- | --- | --- | --- | --- |
 | Ver y crear turnos | sí | sí | solo el suyo | sí |
+| Confirmar un pedido `requested` | sí | sí | no | sí |
 | Cancelar / reprogramar fuera de ventana | sí | sí | no | sí |
 | Completar / no-show | sí | sí | no | sí |
 | Editar servicios, horarios, staff, recursos | sí | no | no | sí |
@@ -206,3 +209,5 @@ El token no es una sesión de panel. No llama a rutas `/api/v1/admin/**`.
 ## Historial
 
 - 2026-12-10: versión inicial Fase 0.
+- 2026-12-20: Fase 3. Login y cookie usan las funciones de `02`; el flag de bootstrap se recalcula contra el hash.
+- 2026-12-20: Admin y staff pueden confirmar un pedido `requested`.

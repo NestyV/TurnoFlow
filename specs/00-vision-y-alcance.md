@@ -101,7 +101,7 @@ Cada licencia tiene fecha de inicio, fecha de fin y un plazo (`6 meses`, `1 año
 
 1. Reservar desde el celular con bloqueo inmediato del horario, sin doble reserva concurrente.
 2. Calcular la duración y el precio en el servidor según servicio y atributos. El cliente no impone la duración.
-3. Elegir quién atiende, o dejar que el sistema asigne uno disponible.
+3. Elegir quién atiende, dejar que el sistema asigne uno disponible, o pedir un turno para que el negocio asigne después, según la modalidad.
 4. Cancelar y reprogramar, liberando el rango viejo y bloqueando el nuevo, y recalculando los WhatsApp pendientes.
 5. Guardar historial del cliente dentro del tenant, con la profundidad que permita el plan.
 6. Confirmar por WhatsApp al reservar: servicio, quién atiende, fecha, hora y precio.
@@ -137,7 +137,42 @@ Son datos iniciales opcionales, editables después del alta. No hay código espe
 | `restaurante` | Mesa, 90 min | `resource` | cantidad de comensales | Mesa |
 | `otro` | Turno, 30 min | `staff` | ninguno | Te atiende |
 
-Los deltas de duración y precio de cada atributo se cargan en el alta. Los ejemplos numéricos que usa el motor están en `03-motor-disponibilidad-y-duracion.md`.
+Los deltas de duración y precio de cada atributo se cargan en el alta y el admin los edita después. Los ejemplos numéricos de `03` (un SUV con motor = 65 min) son fixtures de prueba y valores semilla, no constantes del producto. El motor siempre propone el horario con la duración vigente del catálogo.
+
+Un turno de barbería o consultorio lo atiende un solo profesional. Un lavadero u otro rubro con líneas de producción usa recursos con `capacity` editable: capacidad 2 permite dos turnos en el mismo periodo. Los 2 o 3 empleados que intervienen en la operación no ocupan cada uno un `staff_id` distinto en el mismo turno. El turno guarda a lo sumo un profesional y un recurso.
+
+## 8.1 Datos que el negocio adapta
+
+El recambio de personal en una pyme es alto. El admin, o `super_admin` en sesión de soporte, puede cambiar en cualquier momento, con la licencia operativa, en gracia o por vencer:
+
+- servicios, duración base, precio, buffers y reglas de duración
+- altas, bajas y nombres de staff y recursos; un staff que se va se desactiva (`bookable = false`) y se puede cargar otro
+- horario de cada día de la semana, incluidos sábado y domingo
+- feriados, cierres y horarios especiales por fecha
+- settings de anticipación, ventana de cancelación (si el plan lo permite) y modalidad de reserva
+
+La API de catálogo y horarios ya existe desde la Fase 5. `GET` y `PATCH /api/v1/admin/tenant` editan settings, modalidad y marca. El panel de la Fase 8 expone esas mismas operaciones.
+
+## 8.2 Modalidades de reserva
+
+| Modalidad | Código | Quién elige horario y quién atiende | Texto del botón público |
+| --- | --- | --- | --- |
+| Autogestión de turnos | `self_service` | El cliente final | Reservar turno |
+| Reserva asistida | `assisted` | Un admin o staff del negocio, después del pedido | Solicitar turno |
+
+Básico opera solo en autogestión. Plus y Full eligen la modalidad en settings. En asistida el pedido queda `requested` y no bloquea agenda. El negocio confirma asignando profesional, recurso y horario. Recién ahí el turno pasa a `confirmed` y bloquea el rango.
+
+## 8.3 Marca de la página pública
+
+`/t/{slug}` se ve como la página del negocio, no como un formulario genérico de TurnoFlow. El nombre, el texto de presentación y la paleta salen del tenant.
+
+| Plan (`branding`) | Qué puede cambiar el negocio |
+| --- | --- |
+| `basic` | Nombre y texto. Paleta por defecto del rubro |
+| `plus` | Lo anterior, más color primario, de acento y de fondo |
+| `full` | Lo anterior, más URL de logo |
+
+La Fase 7 implementa esa página. Los colores por defecto del rubro viven en settings al crear el tenant.
 
 ## 9. Decisiones confirmadas
 
@@ -156,6 +191,12 @@ Sebastian confirmó D1–D10 el 2026-12-10 y pidió una capa que absorba picos d
 | D9 | Licencia vencida | Aviso a los 14, 7 y 1 días y el día del vencimiento. Gracia de 7 días: no hay reservas públicas nuevas; la agenda existente y sus recordatorios siguen. Pasada la gracia: reserva pública apagada, recordatorios pendientes cancelados, panel en solo lectura salvo la renovación. |
 | D10 | Identidad de plataforma | El primer `super_admin` se crea al arrancar si no existe, con `PLATFORM_BOOTSTRAP_EMAIL` y `PLATFORM_BOOTSTRAP_PASSWORD`. |
 | D11 | Picos de concurrencia | **PgBouncer** en modo `transaction` entre `web`/`worker` y PostgreSQL. Absorbe muchas conexiones de aplicación sobre un pool chico de sesiones reales. El reparto HTTP, cuando haya más de una réplica de `web`, lo hace el reverse proxy TLS del host. |
+| D12 | Datos editables | Duraciones, precios, staff, recursos, horarios semanales, sábados, domingos y feriados los edita el admin. Nada de eso queda fijo en código. |
+| D13 | Ejemplos de duración | Los minutos de `03` sección 10 son fixtures. El negocio los modifica. |
+| D14 | Un profesional vs líneas | Barbería y consultorio: un staff por turno. Lavadero y líneas: `resources.capacity` permite varios turnos a la vez. |
+| D15 | Consulta por horario | Plus y Full: horarios sin elegir quién, y lista de quién está libre en un horario. |
+| D16 | Modalidades | Autogestión (`Reservar turno`) y reserva asistida (`Solicitar turno`). Asistida desde Plus. |
+| D17 | Marca pública | La página del tenant usa la identidad del negocio. Customización según `branding`. |
 
 ## 10. Cierre
 
@@ -165,3 +206,4 @@ D1–D11 y la matriz de `05` quedan confirmadas. Los límites de la matriz sigue
 
 - 2026-12-10: versión inicial Fase 0.
 - 2026-12-10: D1–D10 confirmadas. D11 agrega PgBouncer.
+- 2026-12-20: D12–D17. Datos editables, líneas de capacidad, consulta por horario, reserva asistida y marca pública.

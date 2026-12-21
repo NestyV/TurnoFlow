@@ -53,6 +53,9 @@ No hay cobro automático. Renovar es un acto de `super_admin`: actualiza `ends_a
 | `restore_mode` | `assisted` \| `self_service` | `assisted` | `assisted` | `self_service` |
 | `backup_restore_history` | bool | false | false | true |
 | `priority_support` | bool | false | false | true |
+| `browse_by_time` | bool | false | true | true |
+| `assisted_booking` | bool | false | true | true |
+| `branding` | `basic` \| `plus` \| `full` | `basic` | `plus` | `full` |
 
 `priority_support` no cambia código de reservas. La pantalla de plataforma muestra el badge para que Sebastian priorice el pedido. No hay mesa de ayuda embebida.
 
@@ -60,7 +63,7 @@ No hay cobro automático. Renovar es un acto de `super_admin`: actualiza `ends_a
 
 **Básico.** Enlace público mobile-first. Reserva con bloqueo anti doble turno. Duración simple: la del servicio, más extras booleanos de `tier = basic`. Un profesional o un recurso, o "cualquiera" sobre ese único candidato. Cancelar y reprogramar con la ventana default (el negocio no edita los minutos de la ventana: `cancel_policy_configurable` es false y la API rechaza el cambio de `cancel_min_lead_minutes` y `reschedule_min_lead_minutes`). Historial básico: lista de turnos del cliente con servicio, estado y fecha. Confirmación estándar de WhatsApp. Un recordatorio (24 h). Licencia por periodo. Backup semanal automático. Restore solo asistido por `super_admin`. Resumen simple de turnos.
 
-**Plus.** Todo lo de Básico. Duración por parámetro (sedán / SUV / pickup, extras con delta). Hasta 5 profesionales y 5 recursos, números editables en la matriz. El negocio edita la ventana de cancelación y reprogramación. Historial con notas, cantidad de turnos realizados, cancelaciones e inasistencias. Plantillas de WhatsApp editables. Recordatorios de 24 h y de 2 h, con offsets editables dentro del tope de 2. Backup semanal, backup manual y descarga. El restore se solicita y lo ejecuta `super_admin`. Métricas de ocupación, ingreso estimado y rendimiento por staff.
+**Plus.** Todo lo de Básico. Duración por parámetro (sedán / SUV / pickup, extras con delta). Hasta 5 profesionales y 5 recursos, números editables en la matriz. El negocio edita la ventana de cancelación y reprogramación. El cliente puede ver horarios sin elegir quién atiende y consultar quién está libre en un horario. El negocio puede pasar a reserva asistida: el público ve "Solicitar turno" y un admin o staff asigna después. Colores propios en la página pública. Historial con notas, cantidad de turnos realizados, cancelaciones e inasistencias. Plantillas de WhatsApp editables. Recordatorios de 24 h y de 2 h, con offsets editables dentro del tope de 2. Backup semanal, backup manual y descarga. El restore se solicita y lo ejecuta `super_admin`. Métricas de ocupación, ingreso estimado y rendimiento por staff.
 
 **Full.** Todo lo de Plus. Reglas de duración compuestas y buffers de preparación o limpieza. Profesionales y recursos sin tope, cada uno con horario propio (el horario propio ya existe en el modelo para todos; el tope de cantidad es lo que cambia). Política de no-show recurrente. Tags y exportación CSV del padrón de ese tenant. Reglas de WhatsApp ampliadas (30 min antes, post-turno, y las que se agreguen) con más reintentos y detalle del error. Restore autoservicio, más historial de backups y restores. Comparación de métricas contra el periodo anterior.
 
@@ -122,6 +125,10 @@ Al pasar a `expired`, el worker marca `cancelled` los `notification_jobs` `pendi
 | Backup manual o descarga | flags correspondientes |
 | Restore desde el panel | solo si `restore_mode = self_service` |
 | Bloqueo automático por no-show | solo si `noshow_policies` |
+| Consultar quién atiende en un horario | solo si `browse_by_time` |
+| Guardar `booking_mode = assisted` | solo si `assisted_booking` |
+| Guardar colores propios | solo si `branding` es `plus` o `full` |
+| Guardar `brand_logo_url` | solo si `branding = full` |
 
 Pasarse del límite no borra datos que ya existían: si un override baja el tope y el negocio tenía 5 staff, no se borra ninguno; no puede crear otro hasta desactivar (`bookable = false`) los que sobren. La reserva sobre un staff que sigue `bookable` continúa.
 
@@ -232,3 +239,4 @@ Ningún camino acepta un archivo cuyo `tenantId` no sea el del request.
 ## Historial
 
 - 2026-12-10: versión inicial Fase 0.
+- 2026-12-20: Entitlements `browse_by_time`, `assisted_booking` y `branding`.

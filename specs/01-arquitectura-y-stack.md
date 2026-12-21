@@ -1,6 +1,6 @@
 # 01 — Arquitectura y stack
 
-Estado: **Fase 1 aceptada** el 2026-12-10. D11 (PgBouncer) forma parte del contrato.  
+Estado: **Fase 1 aceptada** el 2026-12-10. Fase 3 suma el contrato HTTP de sesión. D11 (PgBouncer) forma parte del contrato.
 Depende de: `00-vision-y-alcance.md`  
 Fecha: 2026-12-10
 
@@ -235,18 +235,80 @@ Errores: ver códigos en `06`. Forma única:
 | `GET /api/v1/auth/me` | sesión | Usuario, portal y membresías |
 | `POST /api/v1/auth/change-password` | sesión | Cambio de contraseña, incluido el primer ingreso del bootstrap |
 
+Cuerpo de login:
+
+```json
+{ "email": "dueno@negocio.com", "password": "********", "portal": "admin" }
+```
+
+`portal` es `admin` o `platform`. Respuesta `200` de login y de `GET /api/v1/auth/me`:
+
+```json
+{
+  "user": { "id": "uuid", "email": "dueno@negocio.com", "name": "Dueño", "platformRole": null },
+  "portal": "admin",
+  "mustChangePassword": false,
+  "memberships": [
+    { "tenantId": "uuid", "role": "admin", "status": "active", "slug": "barberia-centro", "name": "Barbería Centro" }
+  ]
+}
+```
+
+`mustChangePassword` es `true` solo si el usuario es `super_admin` y el hash todavía verifica contra `PLATFORM_BOOTSTRAP_PASSWORD`. Login fallido, email inexistente, portal `platform` pedido por quien no es `super_admin`, o portal `admin` sin membresía activa: `401` con el mismo cuerpo `{ "error": { "code": "UNAUTHORIZED", "message": "Email o contraseña incorrectos.", "details": {} } }`.
+
+Logout responde `{ "ok": true }` y borra la cookie. Cambio de contraseña:
+
+```json
+{ "currentPassword": "********", "newPassword": "**********" }
+```
+
+`newPassword` tiene al menos 10 caracteres. Éxito: `{ "ok": true }`.
+
 ### 9.2 Público
 
 | Método y ruta | Auth | Uso |
 | --- | --- | --- |
 | `POST /api/v1/public/signups` | no | Alta autoservicio |
+
+Cuerpo de `POST /api/v1/public/signups`:
+
+```json
+{
+  "businessName": "Barbería Centro",
+  "slug": "barberia-centro",
+  "vertical": "barberia",
+  "phone": "11 5555-5555",
+  "timezone": "America/Argentina/Buenos_Aires",
+  "currency": "ARS",
+  "adminName": "Dueño",
+  "email": "dueno@negocio.com",
+  "password": "**********"
+}
+```
+
+`timezone` y `currency` son opcionales (defaults de `06`). El cuerpo no acepta `planCode`, `status` ni `platformRole`: si vienen, se ignoran. Respuesta `201`:
+
+```json
+{
+  "tenantId": "uuid",
+  "slug": "barberia-centro",
+  "status": "pending_activation",
+  "publicBookingEnabled": false
+}
+```
 | `GET /api/v1/public/tenants/{slug}` | no | Ficha pública |
-| `GET /api/v1/public/tenants/{slug}/catalog` | no | Servicios, atributos y staff/recursos visibles |
+| `GET /api/v1/public/tenants/{slug}/catalog` | no | Servicios, atributos y staff/recursos visibles. Incluye `browseByTime`, `bookingMode`, `maxAdvanceDays` y `timezone` |
 | `GET /api/v1/public/tenants/{slug}/availability` | no | Horarios reales |
 | `POST /api/v1/public/tenants/{slug}/appointments` | no | Crear turno. Exige `Idempotency-Key` |
-| `GET /api/v1/public/appointments/{token}` | token | Ver turno |
+| `GET /api/v1/public/appointments/{token}` | token | Ver turno. Incluye `serviceId`, `staffId`, `resourceId` y `slug` para reprogramar |
 | `POST /api/v1/public/appointments/{token}/cancel` | token | Cancelar |
 | `POST /api/v1/public/appointments/{token}/reschedule` | token | Reprogramar |
+
+`GET .../availability` usa query `serviceId`, `date` (`YYYY-MM-DD`), `attributes` (JSON), `staffId` y `resourceId` opcionales. La respuesta es la de `03` sección 5. Si viene `start` (ISO) y el plan tiene `browse_by_time`, la respuesta lista quién está libre en ese inicio: `attendants: [{ staffId, resourceId, staffName, resourceName }]`.
+
+`POST .../appointments` exige `Idempotency-Key`. Cuerpo: `serviceId`, `attributes`, `staffId`, `resourceId`, `start`, `customerName`, `customerPhone`. En autogestión `start` es obligatorio y el turno nace `confirmed`. En reserva asistida `start` es la preferencia, puede omitirse, y el turno nace `requested` sin bloquear agenda. Respuesta `201` con el turno, `manageToken` y los datos de confirmación o de pedido recibido. Misma key y mismo cuerpo: `200` con el turno ya creado.
+
+Al otorgar una licencia vigente, `public_booking_enabled` pasa a `true`.
 | `POST /api/v1/public/tenants/{slug}/customer-link` | no | Pide el enlace de historial por WhatsApp |
 
 ### 9.3 Panel (`admin` y `staff`, con los permisos de `06`)
@@ -270,6 +332,7 @@ Errores: ver códigos en `06`. Forma única:
 | `POST /api/v1/admin/appointments` | Alta manual |
 | `POST /api/v1/admin/appointments/{id}/cancel` | Cancelar |
 | `POST /api/v1/admin/appointments/{id}/reschedule` | Reprogramar |
+| `POST /api/v1/admin/appointments/{id}/confirm` | Asignar y confirmar un pedido `requested` |
 | `POST /api/v1/admin/appointments/{id}/complete` | Marcar realizado |
 | `POST /api/v1/admin/appointments/{id}/no-show` | Marcar inasistencia |
 | `GET /api/v1/admin/notification-jobs` | Cola visible según plan |
@@ -288,6 +351,16 @@ Errores: ver códigos en `06`. Forma única:
 | `GET /api/v1/platform/tenants/{id}` | Detalle |
 | `PATCH /api/v1/platform/tenants/{id}` | Estado del tenant, datos |
 | `POST /api/v1/platform/tenants/{id}/subscription` | Otorgar, renovar o cambiar plan |
+
+`POST /api/v1/platform/tenants` crea el tenant `assisted` con admin, settings y reglas semilla. Si el cuerpo trae `planCode` y `termCode`, otorga la licencia en la misma operación y deja el tenant `active`.
+
+`POST /api/v1/platform/tenants/{id}/subscription`:
+
+```json
+{ "planCode": "basico", "termCode": "m6", "note": "" }
+```
+
+`termCode = custom` exige `endsAt`. `startsAt` default: ahora. `graceEndsAt` default: `endsAt + 7 días`. Respuesta incluye `effectiveStatus` (`operativa`, `por_vencer`, `en_gracia`, `vencida`, `suspendida`, `sin_licencia`). Al otorgar una licencia vigente, `tenants.status` pasa a `active`.
 | `POST /api/v1/platform/tenants/{id}/members/{userId}/password` | Redefine la contraseña de un admin o staff. No hay email de recupero en la v1 |
 | `POST /api/v1/platform/tenants/{id}/support-sessions` | Abre sesión de soporte |
 | `POST /api/v1/platform/support-sessions/{id}/end` | La cierra |
@@ -296,6 +369,28 @@ Errores: ver códigos en `06`. Forma única:
 | `PUT /api/v1/platform/tenants/{id}/entitlement-overrides` | Ajuste de un solo negocio |
 | `POST /api/v1/platform/tenants/{id}/restores` | Restore asistido |
 | `GET /api/v1/platform/audit-log` | Auditoría |
+
+### 9.5 Catálogo (Fase 5)
+
+`staff` puede leer. Escribir exige `admin` o sesión de soporte. Un id de otro tenant responde `404`.
+
+| Método y ruta | Uso |
+| --- | --- |
+| `GET /api/v1/admin/entitlements` | Mapa efectivo: `plan_definitions.features` más overrides |
+| CRUD `/api/v1/admin/services` | Servicio. `GET` de un id incluye atributos, opciones y reglas |
+| `POST/PATCH/DELETE /api/v1/admin/services/{id}/attributes` | Atributos del servicio |
+| `POST/PATCH/DELETE /api/v1/admin/services/{id}/attributes/{attributeId}/options` | Opciones |
+| `POST/PATCH/DELETE /api/v1/admin/services/{id}/duration-rules` | Reglas `advanced` |
+| CRUD `/api/v1/admin/staff` | Alta con email, contraseña, nombre y `displayName` |
+| CRUD `/api/v1/admin/resources` | Recursos |
+| CRUD `/api/v1/admin/schedules` | Horario semanal. `endLocal` tiene que ser posterior a `startLocal` |
+| CRUD `/api/v1/admin/schedule-exceptions` | Cierres y horarios especiales |
+| CRUD `/api/v1/admin/notification-templates` | Textos propios. `basico` responde `403 PLAN_LIMIT` |
+| `POST /api/v1/admin/catalog/vertical-template` | Aplica la plantilla de rubro si el catálogo está vacío |
+
+`POST /api/v1/platform/tenants/{id}/subscription` acepta `applyVerticalTemplate: true` para cargar esa plantilla al activar.
+
+Los topes y tiers se evalúan con entitlements, no con `plan_code`. Un atributo `plus` en modo `simple`, un segundo staff `bookable` con `staff_limit = 1`, o una plantilla custom sin `whatsapp_templates_custom` responden `403 PLAN_LIMIT`. Un horario que cruza medianoche responde `400 VALIDATION_ERROR`.
 
 Páginas (sin ser API): `/`, `/t/{slug}`, `/t/{slug}/cita/{token}`, `/ingresar`, `/alta`, `/panel/**`, `/plataforma/**`.
 
@@ -334,6 +429,8 @@ La Fase 1 queda aceptada solo si el esqueleto coincide con las secciones 3, 4 y 
 | PostgreSQL | 17.12, imagen `postgres:17-alpine` |
 | PgBouncer | 1.26.1, imagen `edoburu/pgbouncer:latest` |
 | postgres.js | 3.4.11 |
+| argon2 | 0.41.1 |
+| libphonenumber-js | 1.13.19 |
 
 `GET http://127.0.0.1:3080/api/v1/health` respondió `200` con `{ "ok": true }`. En esta máquina `WEB_PORT=3080` y `POSTGRES_HOST_PORT=5442` porque 3000 y 5432 ya los usa otro proyecto. El merge con `docker-compose.prod.yml` no publica 5432 ni 6432.
 
@@ -342,3 +439,9 @@ La Fase 1 queda aceptada solo si el esqueleto coincide con las secciones 3, 4 y 
 - 2026-12-10: versión inicial Fase 0.
 - 2026-12-10: D11. PgBouncer en modo transaction entre la app y Postgres.
 - 2026-12-10: Fase 1 aceptada. Versiones de la sección 13.
+- 2026-12-20: Fase 3. Contrato de login, `/me`, logout y cambio de contraseña. argon2 0.41.1.
+- 2026-12-20: Fase 4. Contrato de signup, alta asistida y licencia.
+- 2026-12-20: Fase 5. Contrato HTTP de catálogo, horarios y entitlements.
+- 2026-12-20: Fase 6. Contrato de availability, alta de turno, token de gestión y licencia con reserva pública.
+- 2026-12-20: Availability por horario, pedido asistido, confirmación de pedido y ficha pública con marca y modalidad.
+- 2026-12-20: Fase 7. Páginas `/t/{slug}` y `/t/{slug}/cita/{token}`.

@@ -1,10 +1,12 @@
 # 03 — Motor de disponibilidad y duración
 
-Estado: **borrador Fase 0**, pendiente de revisión.  
+Estado: **Fase 6 aceptada** el 2026-12-20. El motor vive en `packages/domain`.  
 Depende de: `02`, `05`  
 Fecha: 2026-12-10
 
 El motor vive en `packages/domain`. La web y el worker lo llaman. La duración y el precio se calculan siempre en el servidor en el momento de listar horarios y otra vez dentro de la transacción que confirma el turno. El valor que manda es el de la transacción.
+
+Los minutos de la sección 10 son fixtures. Un lavadero puede cambiar el delta de SUV o el de motor cuando quiera. El listado y la confirmación usan el catálogo vigente y proponen el horario con esa duración. El admin también edita feriados, sábados, domingos y el horario de cada día.
 
 Un fallo de WhatsApp no deshace el turno. El turno queda `confirmed` y el job de confirmación queda `pending`.
 
@@ -148,6 +150,10 @@ Se descarta un candidato si:
 - el staff o el recurso no tienen jornada ese día
 
 Para "cualquiera", el slot se muestra si **al menos un** candidato completo (la pareja, si el modo pide staff y recurso) está libre. La respuesta no promete quién será. La asignación definitiva ocurre al confirmar.
+
+Si el plan tiene `browse_by_time` y el request manda `start` (instante ISO) en lugar de pedir solo la grilla del día, la respuesta lista los profesionales y recursos libres en ese inicio, con la misma duración calculada. Básico no ofrece esa consulta: el cliente elige primero quién atiende, o usa el único candidato del plan.
+
+En reserva asistida el listado de horarios sigue disponible como preferencia. El `POST` público crea `requested` y no exige que el horario siga libre al confirmar el pedido. El bloqueo ocurre cuando admin o staff confirman y asignan.
 
 Respuesta de `GET .../availability`:
 
@@ -300,3 +306,5 @@ Hay tests de dominio, sin UI, que cubren los siete ejemplos de la sección 10, i
 ## Historial
 
 - 2026-12-10: versión inicial Fase 0.
+- 2026-12-20: Fase 6 aceptada. Los siete ejemplos de la sección 10, con PostgreSQL real en 10.1 y 10.5.
+- 2026-12-20: Duraciones editables, consulta por horario en Plus/Full y pedidos `requested` que no bloquean agenda.
